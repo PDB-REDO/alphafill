@@ -8,8 +8,16 @@ window.addEventListener('load', async () => {
 
 	try {
 		const r = await fetch(`v1/aff/${AF_ID}/optimized-with-stats/A,${ASYM_ID}`);
+
+		console.log(r);
+
+		if (r.ok == false)
+			throw r.statusText;
+
 		loadAlert.style.display = 'none';
 		const data = await r.json();
+
+		console.log(data)
 
 		if (typeof data.error == 'string')
 			throw data.error;

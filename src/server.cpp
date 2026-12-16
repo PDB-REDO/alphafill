@@ -181,19 +181,19 @@ class affd_controller : public zh::html_controller
 
 		// REST calls
 
-		map_get_request("aff/{id}", &affd_controller::get_aff_structure, "id");
-		map_get_request("aff/{id}/json", &affd_controller::get_aff_structure_json, "id");
-		map_get_request("aff/{id}/status", &affd_controller::get_aff_status, "id");
+		map_get_request("v1/aff/{id}", &affd_controller::get_aff_structure, "id");
+		map_get_request("v1/aff/{id}/json", &affd_controller::get_aff_structure_json, "id");
+		map_get_request("v1/aff/{id}/status", &affd_controller::get_aff_status, "id");
 
-		map_get_request("aff/3d-beacon/{id}", &affd_controller::get_aff_3d_beacon, "id", "version");
+		map_get_request("v1/aff/3d-beacon/{id}", &affd_controller::get_aff_3d_beacon, "id", "version");
 
-		map_get_request("aff/{id}/stripped/{asymlist}", &affd_controller::get_aff_structure_stripped_def, "id", "asymlist");
-		map_get_request("aff/{id}/stripped/{asymlist}/{identity}", &affd_controller::get_aff_structure_stripped, "id", "asymlist", "identity");
+		map_get_request("v1/aff/{id}/stripped/{asymlist}", &affd_controller::get_aff_structure_stripped_def, "id", "asymlist");
+		map_get_request("v1/aff/{id}/stripped/{asymlist}/{identity}", &affd_controller::get_aff_structure_stripped, "id", "asymlist", "identity");
 
-		map_get_request("aff/{id}/optimized/{asymlist}", &affd_controller::get_aff_structure_optimized, "id", "asymlist");
-		map_get_request("aff/{id}/optimized-with-stats/{asymlist}", &affd_controller::get_aff_structure_optimized_with_stats, "id", "asymlist");
+		map_get_request("v1/aff/{id}/optimized/{asymlist}", &affd_controller::get_aff_structure_optimized, "id", "asymlist");
+		map_get_request("v1/aff/{id}/optimized-with-stats/{asymlist}", &affd_controller::get_aff_structure_optimized_with_stats, "id", "asymlist");
 
-		map_post_request("aff", &affd_controller::post_custom_structure, "structure", "pae");
+		map_post_request("v1/aff", &affd_controller::post_custom_structure, "structure", "pae");
 	}
 
 	zh::reply welcome(const zh::scope &scope, std::optional<std::string> id);
@@ -710,90 +710,86 @@ zh::reply affd_controller::get_aff_structure_optimized(const zeep::http::scope &
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
-	if (m_optimizer_semaphore.try_acquire())
+	if (not m_optimizer_semaphore.try_acquire())
+		throw std::system_error(zeep::http::status_type::too_many_requests);
+
+	try
 	{
-		try
+		auto requestedAsyms = cif::split(asyms, ",");
+		std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
+
+		std::unique_ptr<std::iostream> s(new std::stringstream);
+
+		if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
 		{
-			auto requestedAsyms = cif::split(asyms, ",");
-			std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
+			cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
+			buffer.init(s->rdbuf());
+			std::ostream os(&buffer);
 
-			std::unique_ptr<std::iostream> s(new std::stringstream);
+			optimizeWithYasara(af_id, requestedAsymSet, os);
 
-			if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
-			{
-				cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
-				buffer.init(s->rdbuf());
-				std::ostream os(&buffer);
-
-				optimizeWithYasara(af_id, requestedAsymSet, os);
-
-				rep.set_header("content-encoding", "gzip");
-			}
-			else
-				optimizeWithYasara(af_id, requestedAsymSet, *s);
-
-			m_optimizer_semaphore.release();
-
-			rep.set_content(std::move(s), "text/plain");
-
-			return rep;
+			rep.set_header("content-encoding", "gzip");
 		}
-		catch (...)
-		{
-			m_optimizer_semaphore.release();
-			throw;
-		}
+		else
+			optimizeWithYasara(af_id, requestedAsymSet, *s);
+
+		m_optimizer_semaphore.release();
+
+		rep.set_content(std::move(s), "text/plain");
+
+		return rep;
 	}
-	else
-		return zh::reply(zh::status_type::too_many_requests, { 1, 0 }, {}, "Too many requests, please try again later");
+	catch (...)
+	{
+		m_optimizer_semaphore.release();
+		throw;
+	}
 }
 
 zh::reply affd_controller::get_aff_structure_optimized_with_stats(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms)
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
-	if (m_optimizer_semaphore.try_acquire())
+	if (not m_optimizer_semaphore.try_acquire())
+		throw std::system_error(zeep::http::status_type::too_many_requests);
+
+	try
 	{
-		try
+		auto requestedAsyms = cif::split(asyms, ",");
+		std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
+
+		std::ostringstream os;
+
+		auto stats = optimizeWithYasara(af_id, requestedAsymSet, os);
+
+		stats["model"] = os.str();
+
+		std::unique_ptr<std::iostream> s(new std::stringstream);
+
+		if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
 		{
-			auto requestedAsyms = cif::split(asyms, ",");
-			std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
+			cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
+			buffer.init(s->rdbuf());
+			std::ostream os(&buffer);
 
-			std::ostringstream os;
+			os << stats;
 
-			auto stats = optimizeWithYasara(af_id, requestedAsymSet, os);
-
-			stats["model"] = os.str();
-
-			std::unique_ptr<std::iostream> s(new std::stringstream);
-
-			if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
-			{
-				cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
-				buffer.init(s->rdbuf());
-				std::ostream os(&buffer);
-
-				os << stats;
-
-				rep.set_header("content-encoding", "gzip");
-			}
-			else
-				*s << stats;
-
-			m_optimizer_semaphore.release();
-
-			rep.set_content(std::move(s), "application/json");
-
-			return rep;
+			rep.set_header("content-encoding", "gzip");
 		}
-		catch (...)
-		{
-			m_optimizer_semaphore.release();
-			throw;
-		}
+		else
+			*s << stats;
+
+		m_optimizer_semaphore.release();
+
+		rep.set_content(std::move(s), "application/json");
+
+		return rep;
 	}
-	else
-		return zh::reply(zh::status_type::too_many_requests, { 1, 0 }, {}, "Too many requests, please try again later");
+	catch (...)
+	{
+		m_optimizer_semaphore.release();
+		throw;
+	}
 }
 
 zeep::el::object affd_controller::get_aff_structure_json(const std::string &af_id)
@@ -1118,11 +1114,11 @@ int server_main(int argc, char *const argv[])
 
 #if USE_RSRC and defined(NDEBUG)
 		s->set_template_processor(new zeep::http::rsrc_based_html_template_processor());
+#elif not defined(NDEBUG)
+		s->set_template_processor(new zeep::http::file_based_html_template_processor(fs::current_path() / "docroot"));
 #else
 		s->set_template_processor(new zeep::http::file_based_html_template_processor(ALPHAFILL_DATA_DIR "/docroot"));
 #endif
-
-		s->add_controller(new affd_controller());
 		s->add_controller(new affd_controller());
 
 		return s; },
