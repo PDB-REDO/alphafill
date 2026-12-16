@@ -37,6 +37,7 @@
 #include <cif++/cif++.hpp>
 #include <cif++/category.hpp>
 #include <cif++/validate.hpp>
+#include <cif++/gzio.hpp>
 #include <exception>
 #include <mcfp/mcfp.hpp>
 #include <memory>
