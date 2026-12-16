@@ -156,17 +156,17 @@ bool missing_entry_error_handler::create_error_reply(const zeep::http::request &
 
 // --------------------------------------------------------------------
 
-class affd_html_controller : public zh::html_controller
+class affd_controller : public zh::html_controller
 {
   public:
-	affd_html_controller(ptrdiff_t max_yasara_runs = 3)
+	affd_controller(ptrdiff_t max_yasara_runs = 3)
 		: m_optimizer_semaphore(max_yasara_runs)
 	{
-		map_get("{,index,index.html}", &affd_html_controller::welcome, "id");
-		map_get("{structures,structure-table-page}", &affd_html_controller::structures, "compound", "identity", "page");
-		map_get("model", &affd_html_controller::model, "id", "identity");
-		map_get("optimized", &affd_html_controller::optimized, "id", "asym");
-		map_get("compounds", &affd_html_controller::compounds, "identity");
+		map_get("{,index,index.html}", &affd_controller::welcome, "id");
+		map_get("{structures,structure-table-page}", &affd_controller::structures, "compound", "identity", "page");
+		map_get("model", &affd_controller::model, "id", "identity");
+		map_get("optimized", &affd_controller::optimized, "id", "asym");
+		map_get("compounds", &affd_controller::compounds, "identity");
 
 		map_get_simple("about", "about");
 		map_get_simple("download", "download");
@@ -174,10 +174,26 @@ class affd_html_controller : public zh::html_controller
 
 		map_get_file("{css,scripts,fonts,images}/");
 		map_get_file("browserconfig.xml");
-		map_get("alphafill.json.schema", &affd_html_controller::schema);
+		map_get("alphafill.json.schema", &affd_controller::schema);
 		map_get_file("favicon.ico");
-		map_get("{manual,man,genindex}/", &affd_html_controller::handle_help_file);
+		map_get("{manual,man,genindex}/", &affd_controller::handle_help_file);
 		map_get_file("_static/");
+
+		// REST calls
+
+		map_get_request("aff/{id}", &affd_controller::get_aff_structure, "id");
+		map_get_request("aff/{id}/json", &affd_controller::get_aff_structure_json, "id");
+		map_get_request("aff/{id}/status", &affd_controller::get_aff_status, "id");
+
+		map_get_request("aff/3d-beacon/{id}", &affd_controller::get_aff_3d_beacon, "id", "version");
+
+		map_get_request("aff/{id}/stripped/{asymlist}", &affd_controller::get_aff_structure_stripped_def, "id", "asymlist");
+		map_get_request("aff/{id}/stripped/{asymlist}/{identity}", &affd_controller::get_aff_structure_stripped, "id", "asymlist", "identity");
+
+		map_get_request("aff/{id}/optimized/{asymlist}", &affd_controller::get_aff_structure_optimized, "id", "asymlist");
+		map_get_request("aff/{id}/optimized-with-stats/{asymlist}", &affd_controller::get_aff_structure_optimized_with_stats, "id", "asymlist");
+
+		map_post_request("aff", &affd_controller::post_custom_structure, "structure", "pae");
 	}
 
 	zh::reply welcome(const zh::scope &scope, std::optional<std::string> id);
@@ -189,10 +205,30 @@ class affd_html_controller : public zh::html_controller
 
 	zh::reply handle_help_file(const zh::scope &scope);
 
-	std::counting_semaphore<4> m_optimizer_semaphore;
+	zh::reply get_aff_structure(const zeep::http::scope &scope, const std::string &af_id);
+	status_reply get_aff_status(const std::string &af_id);
+
+	zeep::el::object get_aff_structure_json(const std::string &af_id);
+	zeep::el::object get_aff_3d_beacon(std::string id, std::string version);
+
+	zh::reply get_aff_structure_stripped_def(const zeep::http::scope &scope, const std::string &id, const std::optional<std::string> &asyms)
+	{
+		return get_aff_structure_stripped(scope, id, asyms, 0);
+	}
+
+	zh::reply get_aff_structure_stripped(const zeep::http::scope &scope, const std::string &af_id, const std::optional<std::string> &asyms, int identity);
+
+	zh::reply get_aff_structure_optimized(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms);
+	zh::reply get_aff_structure_optimized_with_stats(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms);
+
+	// --------------------------------------------------------------------
+
+	zeep::http::reply post_custom_structure(const std::string &data, const std::optional<std::string> pae);
+
+	std::counting_semaphore<> m_optimizer_semaphore;
 };
 
-zh::reply affd_html_controller::welcome(const zh::scope &scope, std::optional<std::string> id)
+zh::reply affd_controller::welcome(const zh::scope &scope, std::optional<std::string> id)
 {
 	if (id.has_value())
 	{
@@ -203,7 +239,7 @@ zh::reply affd_html_controller::welcome(const zh::scope &scope, std::optional<st
 	return get_template_processor().create_reply_from_template("index", scope);
 }
 
-zh::reply affd_html_controller::structures(const zh::scope &scope, std::optional<std::string> compound,
+zh::reply affd_controller::structures(const zh::scope &scope, std::optional<std::string> compound,
 	std::optional<int> identity, std::optional<int> page)
 {
 	zh::scope sub(scope);
@@ -243,7 +279,7 @@ zh::reply affd_html_controller::structures(const zh::scope &scope, std::optional
 		return get_template_processor().create_reply_from_template("structures::structure-table-fragment", sub);
 }
 
-zh::reply affd_html_controller::compounds(const zh::scope &scope, std::optional<int> identity)
+zh::reply affd_controller::compounds(const zh::scope &scope, std::optional<int> identity)
 {
 	zh::scope sub(scope);
 
@@ -322,7 +358,7 @@ struct transplant_info
 	}
 };
 
-zh::reply affd_html_controller::model(const zh::scope &scope, std::string af_id, std::optional<int> identity_o)
+zh::reply affd_controller::model(const zh::scope &scope, std::string af_id, std::optional<int> identity_o)
 {
 	zh::scope sub(scope);
 
@@ -443,8 +479,7 @@ zh::reply affd_html_controller::model(const zh::scope &scope, std::string af_id,
 				hit["global_rmsd"].get<double>(),
 				transplant["asym_id"].get<std::string>(),
 				transplant["clash"]["score"].get<double>(),
-				transplant["local_rmsd"].get<double>()
-			});
+				transplant["local_rmsd"].get<double>() });
 		}
 	}
 
@@ -509,7 +544,7 @@ zh::reply affd_html_controller::model(const zh::scope &scope, std::string af_id,
 	return get_template_processor().create_reply_from_template("model", sub);
 }
 
-zh::reply affd_html_controller::optimized(const zh::scope &scope, std::string af_id, std::string asymID)
+zh::reply affd_controller::optimized(const zh::scope &scope, std::string af_id, std::string asymID)
 {
 	zh::scope sub(scope);
 
@@ -519,61 +554,46 @@ zh::reply affd_html_controller::optimized(const zh::scope &scope, std::string af
 	if (asymID.empty())
 		throw missing_entry_error("<missing-asym>");
 
-	if (m_optimizer_semaphore.try_acquire())
+	const auto &[type, afId, chunkNr, version] = parse_af_id(af_id);
+
+	sub.put("af_id", af_id);
+	sub.put("chunk", chunkNr);
+	sub.put("asym_id", asymID);
+	sub.put("version", version);
+
+	using namespace cif::literals;
+
+	auto cif = file_locator::get_structure_file(type, afId, chunkNr, version);
+	cif::file cf(cif);
+	if (cf.empty())
+		throw zeep::http::status_type::not_found;
+
+	auto &db = cf.front();
+	auto entity_id = db["struct_asym"].find1<std::string>("id"_key == asymID, "entity_id");
+	const auto &[compound_name, compound_id] = db["pdbx_entity_nonpoly"].find1<std::string, std::string>("entity_id"_key == entity_id, "name", "comp_id");
+
+	sub.put("compound-name", compound_name);
+	sub.put("compound-id", compound_id);
+
+	bool chunked = chunkNr > 1 or fs::exists(file_locator::get_metadata_file(type, afId, 2, version));
+
+	sub.put("chunked", chunked);
+
+	if (chunked)
 	{
-		try
-		{
-			const auto &[type, afId, chunkNr, version] = parse_af_id(af_id);
+		auto allChunks = file_locator::get_all_structure_files(afId, version);
+		zeep::el::object chunks;
 
-			sub.put("af_id", af_id);
-			sub.put("chunk", chunkNr);
-			sub.put("asym_id", asymID);
-			sub.put("version", version);
+		for (size_t i = 0; i < allChunks.size(); ++i)
+			chunks.emplace_back(afId + "-F" + std::to_string(i + 1));
 
-			using namespace cif::literals;
-
-			auto cif = file_locator::get_structure_file(type, afId, chunkNr, version);
-			cif::file cf(cif);
-			if (cf.empty())
-				throw zeep::http::status_type::not_found;
-
-			auto &db = cf.front();
-			auto entity_id = db["struct_asym"].find1<std::string>("id"_key == asymID, "entity_id");
-			const auto &[compound_name, compound_id] = db["pdbx_entity_nonpoly"].find1<std::string, std::string>("entity_id"_key == entity_id, "name", "comp_id");
-
-			sub.put("compound-name", compound_name);
-			sub.put("compound-id", compound_id);
-
-			bool chunked = chunkNr > 1 or fs::exists(file_locator::get_metadata_file(type, afId, 2, version));
-
-			sub.put("chunked", chunked);
-
-			if (chunked)
-			{
-				auto allChunks = file_locator::get_all_structure_files(afId, version);
-				zeep::el::object chunks;
-
-				for (size_t i = 0; i < allChunks.size(); ++i)
-					chunks.emplace_back(afId + "-F" + std::to_string(i + 1));
-
-				sub.put("chunks", chunks);
-			}
-
-			m_optimizer_semaphore.release();
-
-			return get_template_processor().create_reply_from_template("optimized", sub);
-		}
-		catch (...)
-		{
-			m_optimizer_semaphore.release();
-			throw;
-		}
+		sub.put("chunks", chunks);
 	}
-	else
-		return zh::reply(static_cast<zh::status_type>(429), { 1, 0 }, {}, "Too many requests, please try again later");
+
+	return get_template_processor().create_reply_from_template("optimized", sub);
 }
 
-zh::reply affd_html_controller::schema(const zh::scope &scope)
+zh::reply affd_controller::schema(const zh::scope &scope)
 {
 	auto result = html_controller::handle_file(scope);
 	if (result.get_status() == zeep::http::status_type::ok)
@@ -581,7 +601,7 @@ zh::reply affd_html_controller::schema(const zh::scope &scope)
 	return result;
 }
 
-zh::reply affd_html_controller::handle_help_file(const zh::scope &scope)
+zh::reply affd_controller::handle_help_file(const zh::scope &scope)
 {
 	zh::scope sub(scope);
 
@@ -595,49 +615,7 @@ zh::reply affd_html_controller::handle_help_file(const zh::scope &scope)
 
 // --------------------------------------------------------------------
 
-class affd_rest_controller : public zh::controller
-{
-  public:
-	affd_rest_controller()
-		: zh::controller("v1")
-	{
-		map_get_request("aff/{id}", &affd_rest_controller::get_aff_structure, "id");
-		map_get_request("aff/{id}/json", &affd_rest_controller::get_aff_structure_json, "id");
-		map_get_request("aff/{id}/status", &affd_rest_controller::get_aff_status, "id");
-
-		map_get_request("aff/3d-beacon/{id}", &affd_rest_controller::get_aff_3d_beacon, "id", "version");
-
-		map_get_request("aff/{id}/stripped/{asymlist}", &affd_rest_controller::get_aff_structure_stripped_def, "id", "asymlist");
-		map_get_request("aff/{id}/stripped/{asymlist}/{identity}", &affd_rest_controller::get_aff_structure_stripped, "id", "asymlist", "identity");
-
-		map_get_request("aff/{id}/optimized/{asymlist}", &affd_rest_controller::get_aff_structure_optimized, "id", "asymlist");
-		map_get_request("aff/{id}/optimized-with-stats/{asymlist}", &affd_rest_controller::get_aff_structure_optimized_with_stats, "id", "asymlist");
-
-		map_post_request("aff", &affd_rest_controller::post_custom_structure, "structure", "pae");
-	}
-
-	zh::reply get_aff_structure(const zeep::http::scope &scope, const std::string &af_id);
-	status_reply get_aff_status(const std::string &af_id);
-
-	zeep::el::object get_aff_structure_json(const std::string &af_id);
-	zeep::el::object get_aff_3d_beacon(std::string id, std::string version);
-
-	zh::reply get_aff_structure_stripped_def(const zeep::http::scope &scope, const std::string &id, const std::optional<std::string> &asyms)
-	{
-		return get_aff_structure_stripped(scope, id, asyms, 0);
-	}
-
-	zh::reply get_aff_structure_stripped(const zeep::http::scope &scope, const std::string &af_id, const std::optional<std::string> &asyms, int identity);
-
-	zh::reply get_aff_structure_optimized(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms);
-	zh::reply get_aff_structure_optimized_with_stats(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms);
-
-	// --------------------------------------------------------------------
-
-	zeep::http::reply post_custom_structure(const std::string &data, const std::optional<std::string> pae);
-};
-
-status_reply affd_rest_controller::get_aff_status(const std::string &af_id)
+status_reply affd_controller::get_aff_status(const std::string &af_id)
 {
 	const auto &[type, id, chunkNr, version] = parse_af_id(af_id);
 
@@ -649,7 +627,7 @@ status_reply affd_rest_controller::get_aff_status(const std::string &af_id)
 	return result;
 }
 
-zh::reply affd_rest_controller::get_aff_structure(const zeep::http::scope &scope, const std::string &af_id)
+zh::reply affd_controller::get_aff_structure(const zeep::http::scope &scope, const std::string &af_id)
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
@@ -684,7 +662,7 @@ zh::reply affd_rest_controller::get_aff_structure(const zeep::http::scope &scope
 	return rep;
 }
 
-zh::reply affd_rest_controller::get_aff_structure_stripped(const zeep::http::scope &scope, const std::string &af_id, const std::optional<std::string> &asyms, int identity)
+zh::reply affd_controller::get_aff_structure_stripped(const zeep::http::scope &scope, const std::string &af_id, const std::optional<std::string> &asyms, int identity)
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
@@ -728,67 +706,97 @@ zh::reply affd_rest_controller::get_aff_structure_stripped(const zeep::http::sco
 	return rep;
 }
 
-zh::reply affd_rest_controller::get_aff_structure_optimized(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms)
+zh::reply affd_controller::get_aff_structure_optimized(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms)
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
-	auto requestedAsyms = cif::split(asyms, ",");
-	std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
-
-	std::unique_ptr<std::iostream> s(new std::stringstream);
-
-	if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
+	if (m_optimizer_semaphore.try_acquire())
 	{
-		cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
-		buffer.init(s->rdbuf());
-		std::ostream os(&buffer);
+		try
+		{
+			auto requestedAsyms = cif::split(asyms, ",");
+			std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
 
-		optimizeWithYasara(af_id, requestedAsymSet, os);
+			std::unique_ptr<std::iostream> s(new std::stringstream);
 
-		rep.set_header("content-encoding", "gzip");
+			if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
+			{
+				cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
+				buffer.init(s->rdbuf());
+				std::ostream os(&buffer);
+
+				optimizeWithYasara(af_id, requestedAsymSet, os);
+
+				rep.set_header("content-encoding", "gzip");
+			}
+			else
+				optimizeWithYasara(af_id, requestedAsymSet, *s);
+
+			m_optimizer_semaphore.release();
+
+			rep.set_content(std::move(s), "text/plain");
+
+			return rep;
+		}
+		catch (...)
+		{
+			m_optimizer_semaphore.release();
+			throw;
+		}
 	}
 	else
-		optimizeWithYasara(af_id, requestedAsymSet, *s);
-
-	rep.set_content(std::move(s), "text/plain");
-
-	return rep;
+		return zh::reply(zh::status_type::too_many_requests, { 1, 0 }, {}, "Too many requests, please try again later");
 }
 
-zh::reply affd_rest_controller::get_aff_structure_optimized_with_stats(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms)
+zh::reply affd_controller::get_aff_structure_optimized_with_stats(const zeep::http::scope &scope, const std::string &af_id, const std::string &asyms)
 {
 	zeep::http::reply rep(zeep::http::status_type::ok, { 1, 1 });
 
-	auto requestedAsyms = cif::split(asyms, ",");
-	std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
-
-	std::ostringstream os;
-
-	auto stats = optimizeWithYasara(af_id, requestedAsymSet, os);
-
-	stats["model"] = os.str();
-
-	std::unique_ptr<std::iostream> s(new std::stringstream);
-
-	if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
+	if (m_optimizer_semaphore.try_acquire())
 	{
-		cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
-		buffer.init(s->rdbuf());
-		std::ostream os(&buffer);
+		try
+		{
+			auto requestedAsyms = cif::split(asyms, ",");
+			std::set<std::string> requestedAsymSet{ requestedAsyms.begin(), requestedAsyms.end() };
 
-		os << stats;
+			std::ostringstream os;
 
-		rep.set_header("content-encoding", "gzip");
+			auto stats = optimizeWithYasara(af_id, requestedAsymSet, os);
+
+			stats["model"] = os.str();
+
+			std::unique_ptr<std::iostream> s(new std::stringstream);
+
+			if (scope.get_header("accept-encoding").find("gzip") != std::string::npos)
+			{
+				cif::gzio::basic_ogzip_streambuf<char, std::char_traits<char>> buffer;
+				buffer.init(s->rdbuf());
+				std::ostream os(&buffer);
+
+				os << stats;
+
+				rep.set_header("content-encoding", "gzip");
+			}
+			else
+				*s << stats;
+
+			m_optimizer_semaphore.release();
+
+			rep.set_content(std::move(s), "application/json");
+
+			return rep;
+		}
+		catch (...)
+		{
+			m_optimizer_semaphore.release();
+			throw;
+		}
 	}
 	else
-		*s << stats;
-
-	rep.set_content(std::move(s), "application/json");
-
-	return rep;
+		return zh::reply(zh::status_type::too_many_requests, { 1, 0 }, {}, "Too many requests, please try again later");
 }
 
-zeep::el::object affd_rest_controller::get_aff_structure_json(const std::string &af_id)
+zeep::el::object affd_controller::get_aff_structure_json(const std::string &af_id)
 {
 	const auto &[type, id, chunkNr, version] = parse_af_id(af_id);
 
@@ -801,7 +809,7 @@ zeep::el::object affd_rest_controller::get_aff_structure_json(const std::string 
 	return zeep::el::object::parse_JSON(is);
 }
 
-zeep::el::object affd_rest_controller::get_aff_3d_beacon(std::string af_id, std::string version_3dbeacons)
+zeep::el::object affd_controller::get_aff_3d_beacon(std::string af_id, std::string version_3dbeacons)
 {
 	using namespace cif::literals;
 
@@ -932,7 +940,7 @@ zeep::el::object affd_rest_controller::get_aff_3d_beacon(std::string af_id, std:
 
 // --------------------------------------------------------------------
 
-zeep::http::reply affd_rest_controller::post_custom_structure(const std::string &data, const std::optional<std::string> /* pae */)
+zeep::http::reply affd_controller::post_custom_structure(const std::string &data, const std::optional<std::string> /* pae */)
 {
 	auto &ds = data_service::instance();
 
@@ -1114,8 +1122,8 @@ int server_main(int argc, char *const argv[])
 		s->set_template_processor(new zeep::http::file_based_html_template_processor(ALPHAFILL_DATA_DIR "/docroot"));
 #endif
 
-		s->add_controller(new affd_html_controller());
-		s->add_controller(new affd_rest_controller());
+		s->add_controller(new affd_controller());
+		s->add_controller(new affd_controller());
 
 		return s; },
 		"alphafill");
