@@ -963,6 +963,9 @@ int server_main(int argc, char *const argv[])
 {
 	using namespace std::literals;
 
+	zeep::log_manager::error_log()->set_log_level(zeep::log_level_type::info);
+	zeep::log_manager::error_log()->set_flush_level(zeep::log_level_type::info);
+
 	auto &config = load_and_init_config(
 		R"(usage: alphafill server <command> [options]
 
