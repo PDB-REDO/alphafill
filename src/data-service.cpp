@@ -265,7 +265,7 @@ uint32_t data_service::count_structures(float min_identity, const std::string &c
 		   right join af_pdb_hit h on s.id = h.af_id
 		   right join af_transplant t on t.hit_id = h.id
 		   where h.identity >= {}
-			 and (t.compound_id = {} or t.analogue_id = {})",
+			 and (t.compound_id = {} or t.analogue_id = {}))",
 					   min_identity,
 					   tx.quote(compound),
 					   tx.quote(compound)))
