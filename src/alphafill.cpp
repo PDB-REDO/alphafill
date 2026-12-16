@@ -37,14 +37,17 @@
 #include <cif++/cif++.hpp>
 #include <cif++/category.hpp>
 #include <cif++/validate.hpp>
+#include <cif++/gzio.hpp>
 #include <exception>
 #include <mcfp/mcfp.hpp>
 #include <memory>
 #include <zeep/el/object.hpp>
+#include <zeep/logger.hpp>
 
 #include <chrono>
 #include <fstream>
 #include <iomanip>
+#include <sstream>
 
 namespace fs = std::filesystem;
 
@@ -59,6 +62,13 @@ const std::regex kIDRx(R"(^>pdb-entity\|(\w{4,})\|(\w+)\|([^ |]+)?( .*)?)");
 
 using cif::point;
 using cif::quaternion;
+
+std::string stream_to_string(const auto &value)
+{
+	std::ostringstream os;
+	os << value;
+	return os.str();
+}
 
 bool validateHit(cif::datablock &db, const BlastHit &hit)
 {
@@ -353,11 +363,11 @@ int create_index(int argc, char *const argv[])
 						if (std::regex_search(pdbID, m, rx))
 						{
 							pdbID = m[1];
-							std::clog << "Invalid PDB-ID in file " << std::quoted(f.string()) << ", using " << std::quoted(pdbID) << " instead\n";
+							zeep::log_manager::error_log()->info("Invalid PDB-ID in file \"{}\", using \"{}\" instead", f.string(), pdbID);
 						}
 						else
 						{
-							std::clog << "Invalid PDB-ID in file " << std::quoted(f.string()) << ", skipping\n";
+							zeep::log_manager::error_log()->info("Invalid PDB-ID in file \"{}\", skipping", f.string());
 							continue;
 						}
 					}
@@ -398,7 +408,7 @@ int create_index(int argc, char *const argv[])
 				}
 				catch(const std::exception& e)
 				{
-					std::cerr << e.what() << '\n';
+					zeep::log_manager::error_log()->warn("{}", e.what());
 				}
 			} });
 	}
@@ -445,7 +455,7 @@ int create_index(int argc, char *const argv[])
 	}
 	catch (const std::exception &ex)
 	{
-		std::cerr << "Error in walking files: " << ex.what() << '\n';
+		zeep::log_manager::error_log()->error("Error in walking files: {}", ex.what());
 		return 1;
 	}
 
@@ -606,14 +616,12 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 
 		if (seq.empty())
 		{
-			std::cerr << "Empty sequence, cannot continue\n";
+			zeep::log_manager::error_log()->error("Empty sequence, cannot continue");
 			throw std::runtime_error("Empty sequence");
 		}
 
 		if (cif::VERBOSE > 0)
-			std::cerr << "Blasting:\n"
-					  << seq << '\n'
-					  << '\n';
+			zeep::log_manager::error_log()->info("Blasting: {}", seq);
 
 		size_t threads = config.get<size_t>("threads");
 		if (threads == 0)
@@ -626,7 +634,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 			config.get<int>("blast-gap-extend"), config.get<uint32_t>("blast-report-limit"), threads);
 
 		if (cif::VERBOSE > 0)
-			std::cerr << "Found " << result.size() << " hits\n";
+			zeep::log_manager::error_log()->info("Found {} hits", result.size());
 
 		progress.set_max_1(result.size());
 
@@ -638,8 +646,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 			if (not regex_match(hit.mDefLine, m, kIDRx))
 			{
 				if (cif::VERBOSE > 0)
-					std::cerr << "Could not interpret defline from blast hit:\n"
-							  << hit.mDefLine << '\n';
+					zeep::log_manager::error_log()->info("Could not interpret defline from blast hit: {}", hit.mDefLine);
 				continue;
 			}
 
@@ -653,7 +660,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 				continue;
 
 			if (cif::VERBOSE > 0)
-				std::cerr << "pdb id: " << pdb_id << '\t' << "entity id: " << entity_id << '\n';
+				zeep::log_manager::error_log()->info("pdb id: {} entity id: {}", pdb_id, entity_id);
 
 			try
 			{
@@ -682,11 +689,10 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 					fs::path pdb_path = pdbFileForID(pdbDir, pdb_id, ec);
 					if (pdb_path.empty() or ec)
 					{
-						std::cerr << "Missing PDB file for " << pdb_id;
 						if (ec)
-							std::cerr << ": " << ec.message() << '\n';
+							zeep::log_manager::error_log()->info("Missing PDB file for {}: {}", pdb_id, ec.message());
 						else
-							std::cerr << '\n';
+							zeep::log_manager::error_log()->info("Missing PDB file for {}", pdb_id);
 						continue;
 					}
 
@@ -732,7 +738,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 					// no_compounds.insert(pdb_id);
 
 					if (cif::VERBOSE > 0)
-						std::cerr << "This structure does not contain any transplantable compound\n";
+						zeep::log_manager::error_log()->info("This structure does not contain any transplantable compound");
 
 					continue;
 				}
@@ -744,7 +750,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 				}
 				catch (const std::exception &ex)
 				{
-					std::cerr << "Failed to load " << pdb_id << ": " << ex.what() << '\n';
+					zeep::log_manager::error_log()->warn("Failed to load {}: {}", pdb_id, ex.what());
 					continue;
 				}
 
@@ -752,7 +758,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 
 				// if (not validateHit(pdb_structure, hit))
 				// {
-				// 	std::cerr << "invalid fasta for hit " << hit.mDefLine << '\n';
+				// 	zeep::log_manager::error_log()->warn("invalid fasta for hit {}", hit.mDefLine);
 				// 	exit(1);
 				// }
 
@@ -762,26 +768,26 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 
 					if (pdb_res.size() == 0)
 					{
-						std::cerr << "Missing chain " << chain_id << " in " << pdb_id << '\n';
+						zeep::log_manager::error_log()->warn("Missing chain {} in {}", chain_id, pdb_id);
 						continue;
 					}
 
 					for (auto &hsp : hit.mHsps)
 					{
 						if (cif::VERBOSE > 0)
-							std::cerr << "hsp, identity " << std::fixed << std::setprecision(2) << hsp.identity() << " length " << hsp.length() << '\n';
+							zeep::log_manager::error_log()->info("hsp, identity {:.2f} length {}", hsp.identity(), hsp.length());
 
 						if (hsp.length() < minAlignmentLength)
 						{
 							if (cif::VERBOSE > 0)
-								std::cerr << "hsp not long enough\n";
+								zeep::log_manager::error_log()->warn("hsp not long enough");
 							continue;
 						}
 
 						if (hsp.identity() < minHspIdentity)
 						{
 							if (cif::VERBOSE > 0)
-								std::cerr << "hsp not identical enough\n";
+								zeep::log_manager::error_log()->warn("hsp not identical enough");
 							continue;
 						}
 
@@ -790,7 +796,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 						// sanity check, happened unfortunately when the fasta was out of sync with the real PDB
 						if (pdb_ix_trimmed.back() >= pdb_res.size())
 						{
-							std::cerr << "Probably incorrect fasta entry for " << hit.mDefLine << '\n';
+							zeep::log_manager::error_log()->warn("Probably incorrect fasta entry for {}", hit.mDefLine);
 							continue;
 						}
 
@@ -827,12 +833,12 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 							}
 
 							if (af_ca_trimmed.size() < af_ix_trimmed.size() and cif::VERBOSE > 0)
-								std::cerr << "Nr of missing CA: " << (af_ix_trimmed.size() - af_ca_trimmed.size()) << '\n';
+								zeep::log_manager::error_log()->info("Nr of missing CA: {}", af_ix_trimmed.size() - af_ca_trimmed.size());
 
 							if (af_ca_trimmed.empty())
 							{
 								if (cif::VERBOSE > 0)
-									std::cerr << "No CA atoms mapped, skipping\n";
+									zeep::log_manager::error_log()->info("No CA atoms mapped, skipping");
 								continue;
 							}
 
@@ -865,12 +871,12 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 								if (pdb_near_r.size() == 0)
 								{
 									if (cif::VERBOSE > 0)
-										std::cerr << "There are no atoms found near residue " << res << '\n';
+										zeep::log_manager::error_log()->info("There are no atoms found near residue {}", stream_to_string(res));
 									continue;
 								}
 
 								if (cif::VERBOSE > 1)
-									std::cerr << "Found " << pdb_near_r.size() << " atoms nearby\n";
+									zeep::log_manager::error_log()->trace("Found {} atoms nearby", pdb_near_r.size());
 
 								// realign based on these nearest atoms.
 								if (pdb_near_r.size() > 3)
@@ -879,7 +885,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 								{
 									rmsd = 0;
 									if (cif::VERBOSE > 0)
-										std::cerr << "There are not enough atoms found near residue " << res << " to fine tune rotation\n";
+										zeep::log_manager::error_log()->info("There are not enough atoms found near residue {} to fine tune rotation", stream_to_string(res));
 								}
 
 								auto analogue = ligand.analogueID();
@@ -894,7 +900,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 									case UniqueType::Seen:
 									{
 										if (cif::VERBOSE > 0)
-											std::cerr << "Residue " << res << " is not unique enough\n";
+											zeep::log_manager::error_log()->info("Residue {} is not unique enough", stream_to_string(res));
 										continue;
 									}
 
@@ -902,7 +908,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 									{
 										auto &rep_res = af_structure.get_residue(replace_id);
 										if (cif::VERBOSE > 0)
-											std::cerr << "Residue " << res << " has more atoms than the first transplant " << rep_res << '\n';
+											zeep::log_manager::error_log()->info("Residue {} has more atoms than the first transplant {}", stream_to_string(res), stream_to_string(rep_res));
 
 										try
 										{
@@ -928,7 +934,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 										catch (const std::exception &e)
 										{
 											if (cif::VERBOSE > 0)
-												std::cerr << "Failed to remove residue with asym ID " << replace_id << ": " << e.what() << '\n';
+												zeep::log_manager::error_log()->info("Failed to remove residue with asym ID {}: {}", replace_id, e.what());
 										}
 
 										break;
@@ -998,7 +1004,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 								if (polyAtomCount == 0)
 								{
 									if (cif::VERBOSE > 0)
-										std::cerr << "Residue " << res << " skipped because there are no atoms nearby in the polymer\n";
+										zeep::log_manager::error_log()->info("Residue {} skipped because there are no atoms nearby in the polymer", stream_to_string(res));
 									continue;
 								}
 
@@ -1056,7 +1062,7 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 										if (not a_a)
 										{
 											if (cif::VERBOSE > 0)
-												std::cerr << "Could not create a connection to " << atom << '\n';
+												zeep::log_manager::error_log()->info("Could not create a connection to {}", stream_to_string(atom));
 											continue;
 										}
 
@@ -1122,12 +1128,12 @@ zeep::el::object alphafill(cif::datablock &db, const std::string &source, alphaf
 									}
 									catch (const std::exception &e)
 									{
-										std::cerr << e.what() << '\n';
+										zeep::log_manager::error_log()->warn("{}", e.what());
 									}
 								}
 
 								if (cif::VERBOSE > 0)
-									std::cerr << "Created asym " << asym_id << " for " << res << '\n';
+									zeep::log_manager::error_log()->info("Created asym {} for {}", asym_id, stream_to_string(res));
 							}
 
 							if (not r_hsp["transplants"].empty())
@@ -1229,7 +1235,7 @@ int alphafill_main(int argc, char *const argv[])
 
 	if (config.operands().size() > 2 or config.operands().size() < 1)
 	{
-		std::cerr << config << '\n';
+		std::cout << config << '\n';
 		return 1;
 	}
 

@@ -44,6 +44,7 @@
 #include <zeep/http/html-controller.hpp>
 #include <zeep/http/reply.hpp>
 #include <zeep/http/status.hpp>
+#include <zeep/logger.hpp>
 #include <zeep/uri.hpp>
 
 #include <cif++/cif++.hpp>
@@ -100,7 +101,7 @@ class af_link_template_object : public zh::expression_utility_object<af_link_tem
 			}
 			catch (const std::exception &e)
 			{
-				std::cerr << "Error getting post by ID: " << e.what() << '\n';
+				zeep::log_manager::error_log()->warn("Error getting post by ID: {}", e.what());
 			}
 		}
 
@@ -962,6 +963,9 @@ int server_main(int argc, char *const argv[])
 {
 	using namespace std::literals;
 
+	zeep::log_manager::error_log()->set_log_level(zeep::log_level_type::info);
+	zeep::log_manager::error_log()->set_flush_level(zeep::log_level_type::info);
+
 	auto &config = load_and_init_config(
 		R"(usage: alphafill server <command> [options]
 
@@ -1099,15 +1103,12 @@ int server_main(int argc, char *const argv[])
 		auto s = new zeep::http::server(/*sc*/);
 
 		if (config.has("context"))
-			s->set_context_path(config.get("context"));
+			s->set_context(config.get("context"));
 
 		s->add_error_handler(new db_error_handler());
 		s->add_error_handler(new missing_entry_error_handler());
 
-// #if not defined(NDEBUG)
-// 		s->set_template_processor(new zeep::http::file_based_html_template_processor("docroot"));
-// #elif defined(WEBAPP_USES_RESOURCES) and WEBAPP_USES_RESOURCES
-#if defined(WEBAPP_USES_RESOURCES) and WEBAPP_USES_RESOURCES
+#if USE_RSRC and defined(NDEBUG)
 		s->set_template_processor(new zeep::http::rsrc_based_html_template_processor());
 #else
 		s->set_template_processor(new zeep::http::file_based_html_template_processor(ALPHAFILL_DATA_DIR "/docroot"));
@@ -1140,7 +1141,7 @@ int server_main(int argc, char *const argv[])
 		result = server.reload();
 	else
 	{
-		std::cerr << "Invalid command " << std::quoted(command) << "\n";
+		zeep::log_manager::error_log()->warn("Invalid command \"{}\"", command);
 		result = 1;
 	}
 
