@@ -31,9 +31,11 @@
 #include <algorithm>
 #include <cassert>
 #include <cif++/cif++.hpp>
+#include <sstream>
 #include <utility>
 #include <zeep/el/object.hpp>
 #include <zeep/el/serializer.hpp>
+#include <zeep/logger.hpp>
 
 #ifdef near
 # undef near
@@ -45,6 +47,13 @@ using json = zeep::el::object;
 
 using cif::point;
 using cif::quaternion;
+
+std::string stream_to_string(const auto &value)
+{
+	std::ostringstream os;
+	os << value;
+	return os.str();
+}
 
 // --------------------------------------------------------------------
 
@@ -74,19 +83,19 @@ double Align(const cif::mm::structure &a, cif::mm::structure &b,
 	auto ta = center_points(cAlphaA);
 
 	if (cif::VERBOSE > 0)
-		std::cerr << "translate A: " << -ta << '\n';
+		zeep::log_manager::error_log()->warn("translate A: {}", stream_to_string(-ta));
 
 	auto tb = center_points(cAlphaB);
 
 	if (cif::VERBOSE > 0)
-		std::cerr << "translate B: " << -tb << '\n';
+		zeep::log_manager::error_log()->warn("translate B: {}", stream_to_string(-tb));
 
 	auto rotation = align_points(cAlphaB, cAlphaA);
 
 	if (cif::VERBOSE > 0)
 	{
 		const auto &[angle, axis] = cif::quaternion_to_angle_axis(rotation);
-		std::cerr << "rotation: " << angle << " degrees rotation around axis " << axis << '\n';
+		zeep::log_manager::error_log()->warn("rotation: {} degrees rotation around axis {}", angle, stream_to_string(axis));
 	}
 
 	b.translate_rotate_and_translate(-tb, rotation, ta);
@@ -97,7 +106,7 @@ double Align(const cif::mm::structure &a, cif::mm::structure &b,
 	double result = CalculateRMSD(cAlphaA, cAlphaB);
 
 	if (cif::VERBOSE > 0)
-		std::cerr << "RMSd: " << result << '\n';
+		zeep::log_manager::error_log()->warn("RMSd: {}", result);
 
 	return result;
 }
@@ -268,7 +277,7 @@ CAtom::CAtom(cif::atom_type type, cif::point pt, int charge, int get_seq_id, std
 	// 	if (std::isnan(radius))
 	// 		radius = att.radius();
 	// 	else
-	// 		std::clog << "Error in charge for atom " << att.symbol() << " with charge " << charge << ", using charge 0 instead" << std::endl;
+	// 		zeep::log_manager::error_log()->warn("Error in charge for atom {} with charge {}, using charge 0 instead", att.symbol(), charge);
 	// }
 
 	if (std::isnan(radius))
@@ -459,7 +468,7 @@ zeep::el::object calculateValidationScores(
 		catch (const std::exception &ex)
 		{
 			if (cif::VERBOSE > 0)
-				std::cerr << ex.what() << '\n';
+				zeep::log_manager::error_log()->warn("{}", ex.what());
 		}
 	}
 

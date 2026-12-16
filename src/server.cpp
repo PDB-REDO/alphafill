@@ -44,6 +44,7 @@
 #include <zeep/http/html-controller.hpp>
 #include <zeep/http/reply.hpp>
 #include <zeep/http/status.hpp>
+#include <zeep/logger.hpp>
 #include <zeep/uri.hpp>
 
 #include <cif++/cif++.hpp>
@@ -100,7 +101,7 @@ class af_link_template_object : public zh::expression_utility_object<af_link_tem
 			}
 			catch (const std::exception &e)
 			{
-				std::cerr << "Error getting post by ID: " << e.what() << '\n';
+				zeep::log_manager::error_log()->warn("Error getting post by ID: {}", e.what());
 			}
 		}
 
@@ -1137,7 +1138,7 @@ int server_main(int argc, char *const argv[])
 		result = server.reload();
 	else
 	{
-		std::cerr << "Invalid command " << std::quoted(command) << "\n";
+		zeep::log_manager::error_log()->warn("Invalid command \"{}\"", command);
 		result = 1;
 	}
 

@@ -33,10 +33,12 @@
 #include <cif++/cif++.hpp>
 #include <cstddef>
 #include <mcfp/mcfp.hpp>
+#include <zeep/logger.hpp>
 
 #include <filesystem>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <thread>
 
 #if defined(BUILD_WEB_APPLICATION)
@@ -119,18 +121,28 @@ int rebuild_db_main(int argc, char *const argv[])
 
 // --------------------------------------------------------------------
 
-// recursively print exception whats:
-void print_what(const std::exception &e)
+std::string stream_to_string(const auto &value)
 {
-	std::cerr << e.what() << '\n';
+	std::ostringstream os;
+	os << value;
+	return os.str();
+}
+
+// recursively print exception whats:
+void print_what(const std::exception &e, bool nested = false)
+{
+	if (nested)
+		zeep::log_manager::error_log()->warn(" >> {}", e.what());
+	else
+		zeep::log_manager::error_log()->warn("{}", e.what());
+
 	try
 	{
 		std::rethrow_if_nested(e);
 	}
-	catch (const std::exception &nested)
+	catch (const std::exception &nested_exception)
 	{
-		std::cerr << " >> ";
-		print_what(nested);
+		print_what(nested_exception, true);
 	}
 }
 
@@ -148,7 +160,7 @@ std::optional<int> parse_argv(int argc, char *const argv[], mcfp::config &config
 
 	if (config.has("help"))
 	{
-		std::cerr << config << '\n';
+		std::cout << config << '\n';
 		return config.has("help") ? 0 : 1;
 	}
 

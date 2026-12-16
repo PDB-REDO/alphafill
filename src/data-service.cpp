@@ -38,6 +38,7 @@
 #include <stdexcept>
 #include <zeep/el/object.hpp>
 #include <zeep/http/client.hpp>
+#include <zeep/logger.hpp>
 #include <zeep/uri.hpp>
 
 #include <format>
@@ -382,7 +383,7 @@ int data_service::rebuild()
 					}
 					catch (const std::exception &ex)
 					{
-						std::clog << "Error processing file " << file << "\n";
+						zeep::log_manager::error_log()->warn("Error processing file {}", file.string());
 					}
 				}
 				//
@@ -655,6 +656,23 @@ void print_what(std::ostream &os, const std::exception &e)
 	}
 }
 
+void log_what(const std::exception &e, bool nested = false)
+{
+	if (nested)
+		zeep::log_manager::error_log()->warn(" >> {}", e.what());
+	else
+		zeep::log_manager::error_log()->warn("{}", e.what());
+
+	try
+	{
+		std::rethrow_if_nested(e);
+	}
+	catch (const std::exception &nested_exception)
+	{
+		log_what(nested_exception, true);
+	}
+}
+
 void data_service::process_queued(const std::string &runID, const std::filesystem::path &xyzin,
 	const std::filesystem::path &xyzout, const std::filesystem::path &jsonout)
 {
@@ -678,11 +696,11 @@ void data_service::process_queued(const std::string &runID, const std::filesyste
 			m_progress = 0;
 
 			if (cif::VERBOSE > 0)
-				std::cerr << "Running ID " << runID << '\n';
+				zeep::log_manager::error_log()->info("Running ID {}", runID);
 
 			fs::rename(xyzin, m_work_dir / xyzin.filename(), ec);
 			if (ec)
-				std::cerr << "Error moving input file to work dir: " << ec.message() << '\n';
+				zeep::log_manager::error_log()->warn("Error moving input file to work dir: {}", ec.message());
 
 			auto metadata = alphafill(f.front(), "user", data_service_progress{ m_progress });
 
@@ -694,8 +712,8 @@ void data_service::process_queued(const std::string &runID, const std::filesyste
 	}
 	catch (const std::exception &ex)
 	{
-		std::clog << std::chrono::system_clock::now() << '\n';
-		print_what(std::clog, ex);
+		zeep::log_manager::error_log()->warn("{}", std::chrono::system_clock::now());
+		log_what(ex);
 
 		std::ofstream errorFile(std::filesystem::path(xyzout).replace_extension(".error"));
 		print_what(errorFile, ex);
@@ -733,7 +751,8 @@ void data_service::run()
 		// Skip if it does not exist
 		if (not fs::exists(xyzin))
 		{
-			std::clog << system_clock::now() << " requested ID '" << next << "' does not resolve to filename (tried: " << xyzin.string() << ")\n";
+			zeep::log_manager::error_log()->warn("{} requested ID '{}' does not resolve to filename (tried: {})",
+				system_clock::now(), next, xyzin.string());
 			continue;
 		}
 
@@ -755,12 +774,12 @@ void data_service::run()
 
 		try
 		{
-			std::clog << system_clock::now() << ' ' << "process: " << xyzin.string() << '\n';
+			zeep::log_manager::error_log()->info("{} process: {}", system_clock::now(), xyzin.string());
 			process_queued(next, xyzin, xyzout, jsonout);
 		}
 		catch (const std::exception &ex)
 		{
-			std::clog << system_clock::now() << ' ' << ex.what() << '\n';
+			zeep::log_manager::error_log()->warn("{} {}", system_clock::now(), ex.what());
 			std::ofstream errorFile(m_out_dir / (next + ".error"));
 			print_what(errorFile, ex);
 		}

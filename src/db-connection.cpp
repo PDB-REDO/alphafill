@@ -24,7 +24,7 @@
  * SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
-#include <iostream>
+#include <zeep/logger.hpp>
 
 #include "db-connection.hpp"
 
@@ -72,7 +72,7 @@ bool db_error_handler::create_error_reply(const zeep::http::request& req, const 
 	}
 	catch (pqxx::broken_connection& ex)
 	{
-		std::cerr << ex.what() << '\n';
+		zeep::log_manager::error_log()->warn("{}", ex.what());
 		db_connection::instance().reset();
 	}
 	catch (...)
