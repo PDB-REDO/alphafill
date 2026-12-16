@@ -54,7 +54,7 @@ option(BUILD_WEB_APPLICATION "Build the web application" OFF)
 
 if(BUILD_WEB_APPLICATION)
     cmake_dependent_option(AF_INSTALL_SYSTEMD_SCRIPT "Install systemd service file" ON "LINUX" OFF)
-    set(ALPHAFILL_PID "/var/run/alphafill" CACHE PATH "Location for the pid file of the running web application")
+    set(ALPHAFILL_PID "/var/run/alphafill/alphafill.pid" CACHE PATH "Location for the pid file of the running web application")
     set(ALPHAFILL_EXE "${CMAKE_INSTALL_FULL_BINDIR}/alphafill")
 endif()
 
