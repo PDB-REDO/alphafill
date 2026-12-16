@@ -31,6 +31,7 @@
 #include "utilities.hpp"
 
 #include <cif++/cif++.hpp>
+#include <cif++/gzio.hpp>
 #include <exception>
 #include <mcfp/mcfp.hpp>
 #include <mutex>
